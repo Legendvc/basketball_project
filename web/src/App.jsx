@@ -1,0 +1,285 @@
+import { useEffect, useRef, useState } from "react";
+import { createRoot } from "react-dom/client";
+import { createTraining, deleteTraining, getTrainingByDate, getTrainingSummary, updateTraining } from "./training-api.js";
+import TrainingForm from "./TrainingForm.jsx";
+import DeleteTrainingDialog from "./DeleteTrainingDialog.jsx";
+import TrainingTrend from "./TrainingTrend.jsx";
+
+const PRACTICE_USER_ID = 1;
+const DEFAULT_SUMMARY_LIMIT = 5;
+
+function TrainingQuery({ date, onDateChange, onQuery, dateInput }) {
+  function handleSubmit(event) {
+    event.preventDefault();
+    onQuery(date);
+  }
+
+  return (
+    <search aria-labelledby="query-heading">
+      <h2 id="query-heading">按日期查询</h2>
+      <form aria-labelledby="query-heading" onSubmit={handleSubmit}>
+        <label htmlFor="query-date">查询日期（必填）</label>
+        <input ref={dateInput} id="query-date" name="training_date" type="date" value={date}
+               onChange={(event) => onDateChange(event.target.value)} required />
+        <button type="submit">查询记录</button>
+      </form>
+    </search>
+  );
+}
+
+function TrainingList({ date, records, onEdit, onDelete, isBusy }) {
+  return (
+    <table>
+      <caption>{date} 的训练记录</caption>
+      <thead>
+        <tr>
+          <th scope="col">日期</th>
+          <th scope="col">投篮次数</th>
+          <th scope="col">命中次数</th>
+          <th scope="col">操作</th>
+        </tr>
+      </thead>
+      <tbody>
+        {records.map((record) => (
+          <tr key={record.id}>
+            <td>{record.date}</td>
+            <td>{record.shots}</td>
+            <td>{record.made}</td>
+            <td className="row-actions">
+              <button type="button" aria-label={`编辑训练记录 ${record.id}`} disabled={isBusy}
+                      onClick={(event) => onEdit(record, event.currentTarget)}>编辑</button>
+              <button type="button" aria-label={`删除训练记录 ${record.id}`} disabled={isBusy}
+                      className="secondary-button" onClick={() => onDelete(record)}>删除</button>
+            </td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  );
+}
+
+function SummaryFilter({ onApply }) {
+  const [draftLimit, setDraftLimit] = useState(String(DEFAULT_SUMMARY_LIMIT));
+
+  function handleSubmit(event) {
+    event.preventDefault();
+    onApply(Number(draftLimit));
+  }
+
+  return (
+    <search aria-label="训练汇总筛选">
+      <form className="summary-filter" aria-labelledby="summary-filter-label" onSubmit={handleSubmit}>
+        <label id="summary-filter-label" htmlFor="summary-limit">最近几个有效训练日</label>
+        <input id="summary-limit" name="limit" type="number" min="1" step="1"
+               max={Number.MAX_SAFE_INTEGER} value={draftLimit}
+               onChange={(event) => setDraftLimit(event.target.value)} required />
+        <button type="submit">应用筛选</button>
+      </form>
+    </search>
+  );
+}
+
+function TrainingSummary({ summary }) {
+  return (
+    <dl>
+      <div><dt>有效训练日</dt><dd>{summary.training_days} 天</dd></div>
+      <div><dt>总投篮</dt><dd>{summary.shots} 次</dd></div>
+      <div><dt>总命中</dt><dd>{summary.made} 次</dd></div>
+      <div><dt>命中率</dt><dd>{summary.percentage.toFixed(1)}%</dd></div>
+    </dl>
+  );
+}
+
+function App() {
+  const [summaryResult, setSummaryResult] = useState({ status: "loading" });
+  const [queryResult, setQueryResult] = useState({ status: "idle" });
+  const [queryDate, setQueryDate] = useState("2026-10-15");
+  const [summaryLimit, setSummaryLimit] = useState(DEFAULT_SUMMARY_LIMIT);
+  const [summaryRefresh, setSummaryRefresh] = useState(0);
+  const [saveResult, setSaveResult] = useState(null);
+  const [editRecord, setEditRecord] = useState(null);
+  const [deleteRecord, setDeleteRecord] = useState(null);
+  const [deleteResult, setDeleteResult] = useState(null);
+  const activeQuery = useRef(null);
+  const saving = useRef(false);
+  const editButton = useRef(null);
+  const queryDateInput = useRef(null);
+
+  useEffect(() => {
+    const controller = new AbortController();
+
+    async function loadSummary() {
+      try {
+        const summary = await getTrainingSummary({
+          userId: PRACTICE_USER_ID,
+          limit: summaryLimit,
+          signal: controller.signal,
+        });
+        if (controller.signal.aborted) return;
+        setSummaryResult({ status: "success", summary });
+      } catch {
+        if (controller.signal.aborted) return;
+        setSummaryResult({ status: "error" });
+      }
+    }
+
+    void loadSummary();
+    return () => controller.abort();
+  }, [summaryLimit, summaryRefresh]);
+
+  useEffect(() => () => activeQuery.current?.abort(), []);
+
+  async function handleQuery(date) {
+    activeQuery.current?.abort();
+    const controller = new AbortController();
+    activeQuery.current = controller;
+    setQueryResult({ status: "loading" });
+
+    try {
+      const records = await getTrainingByDate({
+        userId: PRACTICE_USER_ID,
+        date,
+        signal: controller.signal,
+      });
+      if (controller.signal.aborted) return;
+      setQueryResult({ status: "success", date, records });
+    } catch {
+      if (controller.signal.aborted) return;
+      setQueryResult({ status: "error" });
+    }
+  }
+
+  function handleEdit(record, button) {
+    editButton.current = button;
+    setEditRecord(record);
+    setSaveResult(null);
+  }
+
+  function cancelEdit() {
+    setEditRecord(null);
+    setSaveResult(null);
+    const returnFocus = editButton.current?.isConnected ? editButton.current : queryDateInput.current;
+    returnFocus?.focus();
+  }
+
+  function refreshSummary() {
+    setSummaryResult({ status: "loading" });
+    setSummaryRefresh((version) => version + 1);
+  }
+
+  function applySummaryLimit(limit) {
+    setSummaryLimit(limit);
+    refreshSummary();
+  }
+
+  function refreshTrainingViews(date) {
+    setQueryDate(date);
+    void handleQuery(date);
+    refreshSummary();
+  }
+
+  async function handleSave(fields, recordToEdit = null) {
+    if (saving.current) return false;
+    saving.current = true;
+    const kind = recordToEdit ? "edit" : "create";
+    setSaveResult({ kind, status: "saving", message: "" });
+
+    try {
+      const record = recordToEdit
+        ? await updateTraining({ userId: PRACTICE_USER_ID, trainingId: recordToEdit.id, fields })
+        : await createTraining({ user_id: PRACTICE_USER_ID, ...fields });
+      setSaveResult({ kind, status: "success", message: recordToEdit ? "训练已更新。" : "训练已保存。" });
+      if (recordToEdit) {
+        setEditRecord(null);
+        queryDateInput.current?.focus();
+      }
+      refreshTrainingViews(record.date);
+      return true;
+    } catch (error) {
+      setSaveResult({ kind, status: "error", message: error.message });
+      return false;
+    } finally {
+      saving.current = false;
+    }
+  }
+
+  async function handleDelete(record) {
+    setDeleteRecord(null);
+    if (saving.current) return;
+    saving.current = true;
+    queryDateInput.current?.focus();
+    setDeleteResult({ pending: true, message: "正在删除训练记录…" });
+    try {
+      const deleted = await deleteTraining({ userId: PRACTICE_USER_ID, trainingId: record.id });
+      setDeleteResult({ message: deleted ? "训练已删除。" : "训练记录已不存在。" });
+      if (editRecord?.id === record.id) setEditRecord(null);
+      refreshTrainingViews(record.date);
+    } catch (error) {
+      setDeleteResult({ message: error.message });
+    } finally {
+      saving.current = false;
+    }
+  }
+
+  const isBusy = saveResult?.status === "saving" || Boolean(deleteResult?.pending);
+  const createResult = saveResult?.kind === "create" ? saveResult : null;
+  const editResult = saveResult?.kind === "edit" ? saveResult : null;
+  const summary = summaryResult.status === "success" ? summaryResult.summary : null;
+
+  let summaryMessage = "";
+  if (summaryResult.status === "error") {
+    summaryMessage = "无法读取训练汇总，请重新应用筛选。";
+  } else if (summary) {
+    summaryMessage = summary.has_data
+      ? summary.messages.join(" ") || `已载入 ${summary.training_days} 个有效训练日。`
+      : "暂无训练数据。";
+  }
+
+  let queryMessage = "";
+  if (queryResult.status === "success") {
+    queryMessage = queryResult.records.length > 0
+      ? `找到 ${queryResult.records.length} 条训练记录。`
+      : "这一天没有训练记录。";
+  } else if (queryResult.status === "error") {
+    queryMessage = "无法读取训练记录，请重试。";
+  }
+
+  return (
+    <main>
+      <h1>篮球训练记录</h1>
+      <section aria-labelledby="summary-heading">
+        <h2 id="summary-heading">训练汇总</h2>
+        <SummaryFilter onApply={applySummaryLimit} />
+        <p>当前统计范围为最近 {summaryLimit} 个有效训练日。</p>
+        {summaryResult.status === "loading" && <p>正在加载训练汇总…</p>}
+        {summary?.has_data && <TrainingSummary summary={summary} />}
+        <p role="status">{summaryMessage}</p>
+        {summary?.days.length > 0 && <TrainingTrend days={summary.days} />}
+      </section>
+      <section>
+        <TrainingForm onSave={handleSave} isBusy={isBusy}
+                      isSaving={createResult?.status === "saving"} message={createResult?.message} />
+      </section>
+      <TrainingQuery date={queryDate} onDateChange={setQueryDate} onQuery={handleQuery} dateInput={queryDateInput} />
+      {queryResult.status === "loading" && <p>正在查询训练记录…</p>}
+      <p role="status">{queryMessage}</p>
+      {queryResult.status === "success" && queryResult.records.length > 0 && (
+        <TrainingList date={queryResult.date} records={queryResult.records} onEdit={handleEdit}
+                      onDelete={setDeleteRecord} isBusy={isBusy} />
+      )}
+      <p role="status">{editResult?.status === "success" && editResult.message}</p>
+      <p role="status">{deleteResult?.message}</p>
+      {editRecord && (
+        <TrainingForm key={editRecord.id} record={editRecord}
+                      onSave={(fields) => handleSave(fields, editRecord)} onCancel={cancelEdit}
+                      isBusy={isBusy} isSaving={editResult?.status === "saving"}
+                      message={editResult?.message} />
+      )}
+      {deleteRecord && (
+        <DeleteTrainingDialog record={deleteRecord} onCancel={() => setDeleteRecord(null)} onConfirm={handleDelete} />
+      )}
+    </main>
+  );
+}
+
+createRoot(document.getElementById("root")).render(<App />);

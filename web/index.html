@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>篮球训练记录</title>
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; background: #f1f4f8; color: #162439; font: 1rem/1.55 system-ui, sans-serif; }
+    main { max-width: 44rem; margin: auto; padding: clamp(1rem, 5vw, 2rem); }
+    h1 { margin: 0 0 1.25rem; font-size: clamp(1.4rem, 5vw, 2rem); }
+    h2 { margin: 0 0 .65rem; font-size: 1.25rem; }
+    section { margin-bottom: 1.5rem; }
+    dl { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .75rem; margin: 0; }
+    dl div { padding: .75rem; border: 1px solid #dce4ef; border-radius: .5rem; background: white; }
+    dd { margin: .25rem 0 0; font-size: 1.25rem; font-weight: 700; }
+    search { display: block; }
+    form { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; }
+    label { flex-basis: 100%; }
+    .summary-filter input { inline-size: 7rem; }
+    input, button { min-height: 2.75rem; padding: .45rem .7rem; border-radius: .45rem; font: inherit; }
+    input { border: 1px solid #8291a6; background: white; color: inherit; }
+    button { border: 1px solid #a53810; background: #a53810; color: white; cursor: pointer; }
+    :where(input, button):focus-visible { outline: 3px solid #1b69af; outline-offset: 2px; }
+    table { width: 100%; border-collapse: collapse; background: white; }
+    caption { padding: .5rem 0; text-align: left; font-weight: 700; }
+    th, td { padding: .55rem; border: 1px solid #dce4ef; text-align: left; }
+    th { background: #e5ebf4; }
+    .training-trend { font-variant-numeric: tabular-nums; }
+    .training-trend th[scope="row"] { background: white; font-weight: 500; }
+    .training-trend th:last-child { width: 44%; }
+    .trend-value { display: grid; grid-template-columns: minmax(.75rem, 1fr) 6.5ch; gap: .3rem; align-items: center; }
+    .trend-value > :last-child { text-align: end; }
+    .trend-track { display: block; block-size: .625rem; border-radius: .3rem; overflow: hidden; background: #e5ebf4; }
+    .trend-fill { display: block; block-size: 100%; background: #1b69af; }
+    form.training-form { display: block; }
+    .training-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr)); gap: .65rem; margin-bottom: .65rem; }
+    .training-fields label { display: block; margin-bottom: .2rem; }
+    .training-fields input { width: 100%; min-width: 0; }
+    input[aria-invalid="true"] { border-color: #9c241d; }
+    .field-error { margin: .25rem 0 0; color: #9c241d; font-size: .875rem; }
+    .field-error:empty { margin: 0; }
+    button:disabled { opacity: .7; cursor: wait; }
+    .form-actions { display: flex; gap: .5rem; flex-wrap: wrap; }
+    .form-actions button[type="button"] { background: white; color: #84340f; }
+    td button { white-space: nowrap; }
+    .secondary-button { background: white; color: #84340f; }
+    .row-actions button + button { margin-inline-start: .35rem; }
+    .delete-button { background: #9c241d; border-color: #9c241d; }
+    dialog { width: min(28rem, calc(100% - 2rem)); padding: 1rem; border: 1px solid #dce4ef; border-radius: .65rem; color: inherit; }
+    dialog:modal { overscroll-behavior: contain; }
+    dialog::backdrop { background: rgb(22 36 57 / .55); overflow: hidden; overscroll-behavior: contain; }
+    @media (max-width: 36rem) {
+      .row-actions button { display: block; }
+      .row-actions button + button { margin-inline-start: 0; margin-top: .35rem; }
+    }
+    @media (max-width: 36rem) { dl { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+  </style>
+</head>
+<body>
+  <div id="root"></div>
+  <noscript>查看训练记录需要启用 JavaScript。</noscript>
+  <!-- TRAINING_APP -->
+</body>
+</html>

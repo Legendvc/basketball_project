@@ -1,6 +1,8 @@
 from datetime import date
+from pathlib import Path
 
 from fastapi import Depends, FastAPI, HTTPException, Query
+from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field, model_validator
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -15,6 +17,7 @@ from utils import calculate_percentage
 
 app = FastAPI()
 app.mount("/v2", orm_app)
+TRAINING_WEB_PAGE = Path(__file__).resolve().parent / "web" / "dist" / "index.html"
 
 class PlayerResponse(BaseModel):
     name: str
@@ -30,6 +33,13 @@ def home():
          "version": "1.0",
          "status": "running"
     }
+
+@app.get("/training-web", include_in_schema=False)
+def read_training_web():
+    if not TRAINING_WEB_PAGE.is_file():
+        raise HTTPException(status_code=503, detail="请先运行 npm --prefix web run build")
+    return FileResponse(TRAINING_WEB_PAGE, media_type="text/html")
+
 
 @app.get("/player", response_model=PlayerResponse)
 def get_player():
