@@ -20,7 +20,7 @@ Rules:
 - Records from the same date are merged before deciding whether that date is effective.
 - A training day is effective only when merged `shots >= 5`.
 - The overall percentage is calculated as total made shots divided by total shots, then rounded to 1 decimal place.
-- If fewer than 5 effective training days exist, available data is used and the result is marked as reference only.
+- If fewer effective training days exist than the requested limit, available data is used and the result is marked as reference only.
 - Missing dates, invalid dates, and illegal shooting data are skipped with user-facing messages.
 
 Related methods:
@@ -45,6 +45,7 @@ basketball_project/
 ├── player.py            # 球员资料、投篮计数和旧统计入口
 ├── player.json          # 本地球员资料与原始历史
 ├── migrations/          # Alembic 表结构迁移
+├── web/                 # React 训练页面源码与构建脚本
 ├── tests/               # 自动化测试
 ├── practice/            # 原有 SQLite 学习脚本及使用说明
 ├── backups/             # 原有 .backup 历史文件及说明
@@ -76,6 +77,21 @@ API 和命令行默认共用 `basketball_live.db`。需要切到演练副本时�
 启动 API 后，可打开 [旧版接口文档](http://127.0.0.1:8003/docs)或 [新版接口文档](http://127.0.0.1:8003/v2/docs)。旧版训练接口根据本地球员姓名查找用户，`/v2` 的调用方显式传入 `user_id`。两版 `GET /training-summary` 的 `limit` 默认是 5，最小值为 1。
 
 命令行的选项 6 显示每次训练命中率的平均值。API 汇总按有效训练日计算总命中次数除以总投篮次数。
+
+## React 训练网页
+
+安装 Node.js 和 npm 后，在项目根目录构建页面。准备一个已完成迁移、包含用户 ID 1 的独立 SQLite 练习库，并将其放到项目根目录，命名为 `basketball_api_trial.db`。
+
+```powershell
+npm --prefix web ci
+npm --prefix web run build
+$env:BASKETBALL_DB_FILE = "basketball_api_trial.db"
+.\.venv\Scripts\python.exe -m uvicorn api:app --host 127.0.0.1 --port 8003
+```
+
+打开 [训练网页](http://127.0.0.1:8003/training-web)。页面和 API 由同一个本地服务提供，支持新增、按日期查询、编辑、确认删除、最近有效训练日汇总和每日命中率趋势。保持 Uvicorn 窗口开启，修改前端源码后重新构建并刷新页面。
+
+当前页面使用练习用户 ID 1，只在本地运行。接口参数和验收步骤见 [训练 API 与网页联调](docs/training-api.md)。
 
 ## Data and Practice Files
 

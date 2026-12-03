@@ -3,6 +3,8 @@
 htmlcov/
 .pytest_cache/
 __pycache__/
+/web/node_modules/
+/web/dist/
 
 # Local training databases and their SQLite sidecar files.
 /basketball.db
