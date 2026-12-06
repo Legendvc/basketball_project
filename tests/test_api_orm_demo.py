@@ -1,3 +1,5 @@
+from hashlib import sha256
+
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
@@ -5,7 +7,7 @@ from sqlalchemy.orm import Session
 from sqlalchemy.pool import StaticPool
 
 from api_orm_demo import app, get_db
-from models import Base, Training, User
+from models import Base, LoginSession, Training, User
 
 
 @pytest.fixture
@@ -41,6 +43,19 @@ def client():
                     made=12,
                 ),
             ])
+            session.flush()
+            session.add_all([
+                LoginSession(
+                    token_hash=sha256(b"test-richard").hexdigest(),
+                    user_id=richard.id,
+                    expires_at=4_102_444_800,
+                ),
+                LoginSession(
+                    token_hash=sha256(b"test-alice").hexdigest(),
+                    user_id=alice.id,
+                    expires_at=4_102_444_800,
+                ),
+            ])
             session.commit()
 
             def override_get_db():
@@ -49,7 +64,7 @@ def client():
 
         app.dependency_overrides[get_db] = override_get_db
 
-        with TestClient(app) as test_client:
+        with TestClient(app, headers={"Authorization": "Bearer test-richard"}) as test_client:
             yield test_client
     finally:
         app.dependency_overrides.clear()
@@ -57,10 +72,10 @@ def client():
         engine.dispose()
 
 
-def test_training_by_date_returns_only_requested_user(client):
+def test_training_by_date_returns_only_signed_in_user(client):
     response = client.get(
         "/training-by-date",
-        params={"training_date": "2026-10-15", "user_id": 1},
+        params={"training_date": "2026-10-15"},
     )
 
     assert response.status_code == 200
@@ -81,7 +96,7 @@ def test_training_by_date_returns_only_requested_user(client):
 def test_training_by_date_returns_empty_list(client):
     response = client.get(
         "/training-by-date",
-        params={"training_date": "2099-01-01", "user_id": 1},
+        params={"training_date": "2099-01-01"},
     )
 
     assert response.status_code == 200
@@ -95,7 +110,7 @@ def test_training_by_date_returns_empty_list(client):
 def test_training_by_date_rejects_invalid_date(client):
     response = client.get(
         "/training-by-date",
-        params={"training_date": "abc", "user_id": 1},
+        params={"training_date": "abc"},
     )
 
     assert response.status_code == 422
@@ -106,25 +121,10 @@ def test_training_by_date_rejects_invalid_date(client):
     )
 
 
-def test_training_by_date_rejects_invalid_user_id(client):
-    response = client.get(
-        "/training-by-date",
-        params={"training_date": "2026-10-15", "user_id": 0},
-    )
-
-    assert response.status_code == 422
-    errors = response.json()["detail"]
-    assert any(
-        error["loc"] == ["query", "user_id"]
-        and error["type"] == "greater_than_equal"
-        for error in errors
-    )
-
 def test_create_training_saves_record(client):
     response = client.post(
         "/training",
         json={
-            "user_id": 1,
             "training_date": "2026-11-15",
             "shots": 12,
             "made": 9,
@@ -147,7 +147,6 @@ def test_create_training_saves_record(client):
         "/training-by-date",
         params={
             "training_date": "2026-11-15",
-            "user_id": 1,
         },
     )
 
@@ -164,7 +163,6 @@ def test_create_training_saves_record(client):
 )
 def test_create_training_rejects_invalid_input(client, changes):
     payload = {
-        "user_id": 1,
         "training_date": "2026-11-15",
         "shots": 10,
         "made": 8,
@@ -179,33 +177,6 @@ def test_create_training_rejects_invalid_input(client, changes):
         "/training-by-date",
         params={
             "training_date": "2026-11-15",
-            "user_id": 1,
-        },
-    )
-
-    assert query_response.status_code == 200
-    assert query_response.json()["records"] == []
-
-
-def test_create_training_rejects_unknown_user(client):
-    response = client.post(
-        "/training",
-        json={
-            "user_id": 999,
-            "training_date": "2026-11-15",
-            "shots": 10,
-            "made": 8,
-        },
-    )
-
-    assert response.status_code == 404
-    assert response.json() == {"detail": "用户不存在"}
-
-    query_response = client.get(
-        "/training-by-date",
-        params={
-            "training_date": "2026-11-15",
-            "user_id": 999,
         },
     )
 
@@ -228,7 +199,7 @@ def test_training_summary_uses_database_records(
 ):
     response = client.get(
         "/training-summary",
-        params={"user_id": 1, "limit": limit},
+        params={"limit": limit},
     )
 
     assert response.status_code == 200
@@ -257,7 +228,7 @@ def test_training_summary_uses_database_records(
 def test_training_summary_rejects_invalid_limit(client):
     response = client.get(
         "/training-summary",
-        params={"user_id": 1, "limit": 0},
+        params={"limit": 0},
     )
 
     assert response.status_code == 422
@@ -268,20 +239,10 @@ def test_training_summary_rejects_invalid_limit(client):
     )
 
 
-def test_training_summary_rejects_unknown_user(client):
-    response = client.get(
-        "/training-summary",
-        params={"user_id": 999},
-    )
-
-    assert response.status_code == 404
-    assert response.json() == {"detail": "用户不存在"}
-
 def test_new_training_updates_query_and_summary(client):
     created = client.post(
         "/training",
         json={
-            "user_id": 1,
             "training_date": "2026-10-15",
             "shots": 5,
             "made": 2,
@@ -292,7 +253,7 @@ def test_new_training_updates_query_and_summary(client):
 
     queried = client.get(
         "/training-by-date",
-        params={"user_id": 1, "training_date": "2026-10-15"},
+        params={"training_date": "2026-10-15"},
     )
     assert queried.status_code == 200
     assert {
@@ -301,7 +262,7 @@ def test_new_training_updates_query_and_summary(client):
 
     summarized = client.get(
         "/training-summary",
-        params={"user_id": 1, "limit": 1},
+        params={"limit": 1},
     )
     assert summarized.status_code == 200
 
@@ -323,14 +284,14 @@ def test_new_training_updates_query_and_summary(client):
 def main_client(client):
     from api import app as main_app
 
-    with TestClient(main_app) as test_client:
+    with TestClient(main_app, headers=client.headers) as test_client:
         yield test_client
 
 
 def test_main_application_serves_v2_summary(main_client):
     response = main_client.get(
         "/v2/training-summary",
-        params={"user_id": 1, "limit": 1},
+        params={"limit": 1},
     )
 
     assert response.status_code == 200
@@ -358,12 +319,10 @@ def test_main_application_serves_v2_schema(main_client):
 
 
 def test_update_and_delete_training_refresh_summary(main_client):
-    params = {"user_id": 1}
     path = "/v2/training/101"
     new_date = "2026-10-16"
     updated = main_client.put(
         path,
-        params=params,
         json={"training_date": new_date, "shots": 12, "made": 6},
     )
     assert updated.status_code == 200
@@ -371,26 +330,26 @@ def test_update_and_delete_training_refresh_summary(main_client):
 
     original_day = main_client.get(
         "/v2/training-by-date",
-        params={**params, "training_date": "2026-10-15"},
+        params={"training_date": "2026-10-15"},
     )
     assert original_day.json()["records"] == []
     summary_path = "/v2/training-summary"
-    summary = main_client.get(summary_path, params=params).json()
+    summary = main_client.get(summary_path).json()
     assert summary["training_days"] == 1
     assert summary["days"] == [
         {"date": new_date, "shots": 12, "made": 6, "percentage": 50.0},
     ]
 
-    deleted = main_client.delete(path, params=params)
+    deleted = main_client.delete(path)
     assert deleted.status_code == 204
     assert deleted.content == b""
-    assert main_client.get(summary_path, params=params).json()["days"] == []
+    assert main_client.get(summary_path).json()["days"] == []
 
 
 @pytest.mark.parametrize("method", ["PUT", "DELETE"])
 @pytest.mark.parametrize("training_id", [102, 999])
 def test_training_mutation_rejects_missing_or_other_users_record(client, method, training_id):
-    options = {"params": {"user_id": 1}}
+    options = {}
     if method == "PUT":
         options["json"] = {"training_date": "2026-10-15", "shots": 7, "made": 4}
 
@@ -400,7 +359,8 @@ def test_training_mutation_rejects_missing_or_other_users_record(client, method,
 
     other_user = client.get(
         "/training-by-date",
-        params={"user_id": 2, "training_date": "2026-10-15"},
+        params={"training_date": "2026-10-15"},
+        headers={"Authorization": "Bearer test-alice"},
     )
     assert other_user.json()["records"] == [
         {"id": 102, "date": "2026-10-15", "shots": 20, "made": 12},
@@ -410,14 +370,13 @@ def test_training_mutation_rejects_missing_or_other_users_record(client, method,
 def test_update_training_rejects_invalid_counts(client):
     invalid = client.put(
         "/training/101",
-        params={"user_id": 1},
         json={"training_date": "2026-10-15", "shots": 5, "made": 6},
     )
     assert invalid.status_code == 422
 
     records = client.get(
         "/training-by-date",
-        params={"user_id": 1, "training_date": "2026-10-15"},
+        params={"training_date": "2026-10-15"},
     )
     assert records.json()["records"] == [
         {"id": 101, "date": "2026-10-15", "shots": 10, "made": 8},

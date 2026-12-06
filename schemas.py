@@ -1,9 +1,40 @@
 from datetime import date
+from typing import Annotated, Literal
 
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, SecretStr, StringConstraints, model_validator
 
 
-class TrainingUpdate(BaseModel):
+Username = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=50)]
+
+
+class UserRegistration(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    username: Username
+    password: SecretStr = Field(min_length=8, max_length=128)
+
+
+class UserLogin(BaseModel):
+    username: Username
+    password: SecretStr = Field(min_length=1, max_length=128)
+
+
+class LoginResponse(BaseModel):
+    access_token: str
+    token_type: Literal["bearer"] = "bearer"
+    expires_in: int
+
+
+class UserResponse(BaseModel):
+    id: int
+    username: str
+
+
+class CurrentUser(UserResponse):
+    role: Literal["user", "admin"]
+
+
+class TrainingInput(BaseModel):
     training_date: date
     shots: int = Field(ge=0, strict=True)
     made: int = Field(ge=0, strict=True)
@@ -14,10 +45,6 @@ class TrainingUpdate(BaseModel):
             raise ValueError("命中次数不能大于投篮次数")
 
         return self
-
-
-class TrainingCreate(TrainingUpdate):
-    user_id: int = Field(ge=1, strict=True)
 
 
 class TrainingResponse(BaseModel):

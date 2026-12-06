@@ -20,6 +20,11 @@ DATABASE_URL = URL.create(
     query={"mode": "rw", "uri": "true"},
 )
 
-engine = create_engine(DATABASE_URL)
+engine = create_engine(DATABASE_URL, hide_parameters=True)
 
 SessionLocal = sessionmaker(bind=engine)
+
+
+def get_db():
+    with SessionLocal() as session:
+        yield session

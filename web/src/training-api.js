@@ -1,7 +1,10 @@
+import { requireSession, WEB_REQUEST_HEADER } from "./account-api.js";
+
 async function getJson(path, query, signal) {
   const params = new URLSearchParams(query);
   const response = await fetch(`${path}?${params}`, { signal });
 
+  requireSession(response);
   if (!response.ok) {
     throw new Error(`请求失败（HTTP ${response.status}）。`);
   }
@@ -9,14 +12,14 @@ async function getJson(path, query, signal) {
   return response.json();
 }
 
-export function getTrainingSummary({ userId, limit, signal }) {
-  return getJson("/v2/training-summary", { user_id: userId, limit }, signal);
+export function getTrainingSummary({ limit, signal }) {
+  return getJson("/v2/training-summary", { limit }, signal);
 }
 
-export async function getTrainingByDate({ userId, date, signal }) {
+export async function getTrainingByDate({ date, signal }) {
   const { records } = await getJson(
     "/v2/training-by-date",
-    { user_id: userId, training_date: date },
+    { training_date: date },
     signal,
   );
   return records;
@@ -28,13 +31,14 @@ async function writeTraining(path, method, training) {
   try {
     response = await fetch(path, {
       method,
-      headers: { "Content-Type": "application/json" },
+      headers: { ...WEB_REQUEST_HEADER, "Content-Type": "application/json" },
       body: JSON.stringify(training),
     });
   } catch {
     throw new Error(uncertain);
   }
 
+  requireSession(response);
   if (response.status >= 500) throw new Error(uncertain);
   const body = await response.json().catch(() => null);
   if (!response.ok) {
@@ -51,21 +55,20 @@ export function createTraining(training) {
   return writeTraining("/v2/training", "POST", training);
 }
 
-export function updateTraining({ userId, trainingId, fields }) {
-  const params = new URLSearchParams({ user_id: userId });
-  return writeTraining(`/v2/training/${trainingId}?${params}`, "PUT", fields);
+export function updateTraining({ trainingId, fields }) {
+  return writeTraining(`/v2/training/${trainingId}`, "PUT", fields);
 }
 
-export async function deleteTraining({ userId, trainingId }) {
-  const params = new URLSearchParams({ user_id: userId });
+export async function deleteTraining({ trainingId }) {
   const uncertain = "无法确认是否已删除。请先查询当天的训练记录，再决定是否重试。";
   let response;
   try {
-    response = await fetch(`/v2/training/${trainingId}?${params}`, { method: "DELETE" });
+    response = await fetch(`/v2/training/${trainingId}`, { method: "DELETE", headers: WEB_REQUEST_HEADER });
   } catch {
     throw new Error(uncertain);
   }
 
+  requireSession(response);
   if (response.status === 204) return true;
   if (response.status === 404) return false;
   if (response.status >= 500) throw new Error(uncertain);

@@ -1,3 +1,5 @@
+from hashlib import sha256
+
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import URL, create_engine
@@ -5,7 +7,7 @@ from sqlalchemy.orm import Session
 
 from api import app
 from api_orm_demo import app as orm_app, get_db
-from models import Base, Training, User
+from models import Base, LoginSession, Training, User
 from player import Player
 
 
@@ -34,6 +36,11 @@ def client(tmp_path, monkeypatch):
                 User(id=2, username="Alice"),
             ])
             session.flush()
+            session.add(LoginSession(
+                token_hash=sha256(b"test-richard").hexdigest(),
+                user_id=1,
+                expires_at=4_102_444_800,
+            ))
             session.add_all([
                 Training(user_id=1, date="2026-10-15", shots=10, made=8),
                 Training(user_id=2, date="2026-10-15", shots=20, made=12),
@@ -41,7 +48,7 @@ def client(tmp_path, monkeypatch):
 
         monkeypatch.setitem(app.dependency_overrides, get_db, override_get_db)
         monkeypatch.setitem(orm_app.dependency_overrides, get_db, override_get_db)
-        with TestClient(app) as test_client:
+        with TestClient(app, headers={"Authorization": "Bearer test-richard"}) as test_client:
             yield test_client
     finally:
         engine.dispose()
@@ -120,7 +127,7 @@ def test_training_end_to_end(client):
     )
     v2 = client.get(
         "/v2/training-by-date",
-        params={"training_date": training_date, "user_id": 1},
+        params={"training_date": training_date},
     )
     assert legacy.status_code == v2.status_code == 200
     assert legacy.json()["records"] == v2.json()["records"] == [
@@ -129,7 +136,7 @@ def test_training_end_to_end(client):
     ]
 
     legacy_summary = client.get("/training-summary")
-    v2_summary = client.get("/v2/training-summary", params={"user_id": 1})
+    v2_summary = client.get("/v2/training-summary")
     assert legacy_summary.status_code == v2_summary.status_code == 200
     summary = legacy_summary.json()
     assert summary == v2_summary.json()
