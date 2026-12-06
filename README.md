@@ -74,7 +74,7 @@ python -m venv .venv
 
 API 和命令行默认共用 `basketball_live.db`。需要切到演练副本时，在对应窗口启动程序前设置 `$env:BASKETBALL_DB_FILE = "basketball_api_trial.db"`。使用 `Remove-Item Env:\BASKETBALL_DB_FILE -ErrorAction SilentlyContinue` 恢复默认。
 
-启动 API 后，可打开 [旧版接口文档](http://127.0.0.1:8003/docs)或 [新版接口文档](http://127.0.0.1:8003/v2/docs)。旧版训练接口根据本地球员姓名查找用户，`/v2` 的调用方显式传入 `user_id`。两版 `GET /training-summary` 的 `limit` 默认是 5，最小值为 1。
+启动 API 后，可打开 [旧版接口文档](http://127.0.0.1:8003/docs)或 [新版接口文档](http://127.0.0.1:8003/v2/docs)。两版训练接口都要求 Bearer 令牌，并按登录用户确定训练记录的归属。可通过 `POST /v2/auth/login` 获取令牌。两版 `GET /training-summary` 的 `limit` 默认是 5，最小值为 1。
 
 命令行的选项 6 显示每次训练命中率的平均值。API 汇总按有效训练日计算总命中次数除以总投篮次数。
 
@@ -91,7 +91,7 @@ $env:BASKETBALL_DB_FILE = "basketball_api_trial.db"
 
 打开 [训练网页](http://127.0.0.1:8003/training-web)。页面和 API 由同一个本地服务提供，支持新增、按日期查询、编辑、确认删除、最近有效训练日汇总和每日命中率趋势。保持 Uvicorn 窗口开启，修改前端源码后重新构建并刷新页面。
 
-当前页面使用练习用户 ID 1，只在本地运行。接口参数和验收步骤见 [训练 API 与网页联调](docs/training-api.md)。
+打开 React 页面后可注册或登录。刷新页面时，浏览器通过会话 Cookie 恢复登录状态。接口参数和验收步骤见 [训练 API 与网页联调](docs/training-api.md)。
 
 ## Data and Practice Files
 
@@ -107,6 +107,10 @@ $env:BASKETBALL_DB_FILE = "basketball_api_trial.db"
 ```
 
 测试用临时 SQLite 数据库验证查询、写入、回滚和接口行为。在项目根目录执行，`tests/test_json.py` 会读取当前的 `player.json`。
+
+## GitHub Actions
+
+`Project checks` 会在提交到 `master`、创建或更新 Pull Request 时运行，也可从 Actions 页面手动启动。后端任务使用 Python 3.14 在 Windows 和 Linux 上运行测试，前端任务使用 Node.js 24 按锁文件安装依赖并构建 React。CI 不依赖本地练习库或正式库。
 
 ## Technologies
 - Python

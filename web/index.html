@@ -17,6 +17,18 @@
     search { display: block; }
     form { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; }
     label { flex-basis: 100%; }
+    .account-panel { max-inline-size: 27rem; padding: 1rem; border: 1px solid #dce4ef; border-radius: .5rem; background: white; }
+    form.account-form { display: grid; justify-items: start; }
+    .account-form input { inline-size: 100%; min-inline-size: 0; }
+    .account-form p, .account-bar p { margin: 0; }
+    .account-bar { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem; overflow-wrap: anywhere; }
+    form.knowledge-form { display: grid; justify-items: start; margin-block-start: 1rem; }
+    .knowledge-form :is(input, textarea) { width: 100%; min-width: 0; }
+    .knowledge-form textarea { padding: .45rem .7rem; border: 1px solid #8291a6; border-radius: .45rem; font: inherit; color: inherit; }
+    .knowledge-form textarea:focus-visible { outline: 3px solid #1b69af; outline-offset: 2px; }
+    .knowledge-form p:empty { margin: 0; }
+    .knowledge-article { margin-block-start: .75rem; padding: .85rem; background: white; border: 1px solid #dce4ef; border-radius: .5rem; overflow-wrap: anywhere; }
+    .knowledge-article p { white-space: pre-wrap; }
     .summary-filter input { inline-size: 7rem; }
     input, button { min-height: 2.75rem; padding: .45rem .7rem; border-radius: .45rem; font: inherit; }
     input { border: 1px solid #8291a6; background: white; color: inherit; }

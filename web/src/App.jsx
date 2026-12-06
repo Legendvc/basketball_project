@@ -1,11 +1,13 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { createTraining, deleteTraining, getTrainingByDate, getTrainingSummary, updateTraining } from "./training-api.js";
+import { getCurrentUser, logoutAccount, SessionExpiredError } from "./account-api.js";
+import AccountForm from "./AccountForm.jsx";
+import KnowledgeSection from "./KnowledgeSection.jsx";
 import TrainingForm from "./TrainingForm.jsx";
 import DeleteTrainingDialog from "./DeleteTrainingDialog.jsx";
 import TrainingTrend from "./TrainingTrend.jsx";
 
-const PRACTICE_USER_ID = 1;
 const DEFAULT_SUMMARY_LIMIT = 5;
 
 function TrainingQuery({ date, onDateChange, onQuery, dateInput }) {
@@ -90,7 +92,7 @@ function TrainingSummary({ summary }) {
   );
 }
 
-function App() {
+function TrainingWorkspace({ onSessionExpired }) {
   const [summaryResult, setSummaryResult] = useState({ status: "loading" });
   const [queryResult, setQueryResult] = useState({ status: "idle" });
   const [queryDate, setQueryDate] = useState("2026-10-15");
@@ -101,6 +103,7 @@ function App() {
   const [deleteRecord, setDeleteRecord] = useState(null);
   const [deleteResult, setDeleteResult] = useState(null);
   const activeQuery = useRef(null);
+  const mounted = useRef(false);
   const saving = useRef(false);
   const editButton = useRef(null);
   const queryDateInput = useRef(null);
@@ -111,23 +114,32 @@ function App() {
     async function loadSummary() {
       try {
         const summary = await getTrainingSummary({
-          userId: PRACTICE_USER_ID,
           limit: summaryLimit,
           signal: controller.signal,
         });
         if (controller.signal.aborted) return;
         setSummaryResult({ status: "success", summary });
-      } catch {
+      } catch (error) {
         if (controller.signal.aborted) return;
+        if (error instanceof SessionExpiredError) {
+          onSessionExpired();
+          return;
+        }
         setSummaryResult({ status: "error" });
       }
     }
 
     void loadSummary();
     return () => controller.abort();
-  }, [summaryLimit, summaryRefresh]);
+  }, [summaryLimit, summaryRefresh, onSessionExpired]);
 
-  useEffect(() => () => activeQuery.current?.abort(), []);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+      activeQuery.current?.abort();
+    };
+  }, []);
 
   async function handleQuery(date) {
     activeQuery.current?.abort();
@@ -137,14 +149,17 @@ function App() {
 
     try {
       const records = await getTrainingByDate({
-        userId: PRACTICE_USER_ID,
         date,
         signal: controller.signal,
       });
       if (controller.signal.aborted) return;
       setQueryResult({ status: "success", date, records });
-    } catch {
+    } catch (error) {
       if (controller.signal.aborted) return;
+      if (error instanceof SessionExpiredError) {
+        onSessionExpired();
+        return;
+      }
       setQueryResult({ status: "error" });
     }
   }
@@ -186,8 +201,9 @@ function App() {
 
     try {
       const record = recordToEdit
-        ? await updateTraining({ userId: PRACTICE_USER_ID, trainingId: recordToEdit.id, fields })
-        : await createTraining({ user_id: PRACTICE_USER_ID, ...fields });
+        ? await updateTraining({ trainingId: recordToEdit.id, fields })
+        : await createTraining(fields);
+      if (!mounted.current) return false;
       setSaveResult({ kind, status: "success", message: recordToEdit ? "训练已更新。" : "训练已保存。" });
       if (recordToEdit) {
         setEditRecord(null);
@@ -196,7 +212,9 @@ function App() {
       refreshTrainingViews(record.date);
       return true;
     } catch (error) {
-      setSaveResult({ kind, status: "error", message: error.message });
+      if (!mounted.current) return false;
+      if (error instanceof SessionExpiredError) onSessionExpired();
+      else setSaveResult({ kind, status: "error", message: error.message });
       return false;
     } finally {
       saving.current = false;
@@ -210,12 +228,15 @@ function App() {
     queryDateInput.current?.focus();
     setDeleteResult({ pending: true, message: "正在删除训练记录…" });
     try {
-      const deleted = await deleteTraining({ userId: PRACTICE_USER_ID, trainingId: record.id });
+      const deleted = await deleteTraining({ trainingId: record.id });
+      if (!mounted.current) return;
       setDeleteResult({ message: deleted ? "训练已删除。" : "训练记录已不存在。" });
       if (editRecord?.id === record.id) setEditRecord(null);
       refreshTrainingViews(record.date);
     } catch (error) {
-      setDeleteResult({ message: error.message });
+      if (!mounted.current) return;
+      if (error instanceof SessionExpiredError) onSessionExpired();
+      else setDeleteResult({ message: error.message });
     } finally {
       saving.current = false;
     }
@@ -245,8 +266,7 @@ function App() {
   }
 
   return (
-    <main>
-      <h1>篮球训练记录</h1>
+    <>
       <section aria-labelledby="summary-heading">
         <h2 id="summary-heading">训练汇总</h2>
         <SummaryFilter onApply={applySummaryLimit} />
@@ -277,6 +297,97 @@ function App() {
       )}
       {deleteRecord && (
         <DeleteTrainingDialog record={deleteRecord} onCancel={() => setDeleteRecord(null)} onConfirm={handleDelete} />
+      )}
+    </>
+  );
+}
+
+function App() {
+  const [session, setSession] = useState({ status: "checking" });
+  const [checkVersion, setCheckVersion] = useState(0);
+  const [loggingOut, setLoggingOut] = useState(false);
+  const [logoutError, setLogoutError] = useState("");
+  const heading = useRef(null);
+  const logoutPending = useRef(false);
+  const user = session.user;
+
+  useEffect(() => {
+    const controller = new AbortController();
+    async function restoreSession() {
+      try {
+        const currentUser = await getCurrentUser(controller.signal);
+        if (controller.signal.aborted) return;
+        setSession(currentUser ? { status: "signed-in", user: currentUser } : { status: "signed-out" });
+      } catch {
+        if (!controller.signal.aborted) setSession({ status: "error" });
+      }
+    }
+    void restoreSession();
+    return () => controller.abort();
+  }, [checkVersion]);
+
+  useEffect(() => {
+    if (session.focusHeading) heading.current?.focus();
+  }, [session.focusHeading]);
+
+  const endExpiredSession = useCallback(() => {
+    setSession((current) => current.user === user
+      ? { status: "signed-out", notice: "登录已失效，请重新登录。" }
+      : current);
+  }, [user]);
+
+  async function handleLogout() {
+    if (logoutPending.current) return;
+    logoutPending.current = true;
+    setLoggingOut(true);
+    setLogoutError("");
+    try {
+      await logoutAccount();
+      setSession((current) => current.user === user
+        ? { status: "signed-out", notice: "已退出登录。" }
+        : current);
+    } catch {
+      setLogoutError("无法退出登录，请重试。");
+    } finally {
+      logoutPending.current = false;
+      setLoggingOut(false);
+    }
+  }
+
+  function retrySessionCheck() {
+    setSession({ status: "checking" });
+    setCheckVersion((version) => version + 1);
+  }
+
+  return (
+    <main>
+      <h1 ref={heading} tabIndex="-1">篮球训练记录</h1>
+      {session.status === "checking" && <p role="status">正在检查登录状态…</p>}
+      {session.status === "error" && (
+        <section>
+          <p role="alert">无法检查登录状态。</p>
+          <button type="button" onClick={retrySessionCheck}>重试</button>
+        </section>
+      )}
+      {session.status === "signed-out" && (
+        <AccountForm notice={session.notice}
+                     onLogin={(currentUser) => {
+                       setLogoutError("");
+                       setSession({ status: "signed-in", user: currentUser, focusHeading: true });
+                     }} />
+      )}
+      {session.status === "signed-in" && (
+        <>
+          <section className="account-bar" aria-label="当前账号">
+            <p>{user.username}{user.role === "admin" && "（管理员）"}</p>
+            <button type="button" className="secondary-button" disabled={loggingOut} onClick={handleLogout}>
+              {loggingOut ? "正在退出…" : "退出登录"}
+            </button>
+            {logoutError && <p role="alert">{logoutError}</p>}
+          </section>
+          <KnowledgeSection key={`knowledge-${user.id}`} canEdit={user.role === "admin"} onSessionExpired={endExpiredSession} />
+          <TrainingWorkspace key={user.id} onSessionExpired={endExpiredSession} />
+        </>
       )}
     </main>
   );

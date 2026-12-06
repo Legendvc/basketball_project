@@ -1,25 +1,25 @@
 # 训练 API 调用约定与网页联调
 
-网页通过 `/v2` 读写训练记录。接口文档在服务的 `/v2/docs`，例如本地服务端口为 8003 时，可打开 [Swagger UI](http://127.0.0.1:8003/v2/docs)。
+训练接口在 `/v2`，可在服务的 `/v2/docs` 通过 Swagger UI 联调。先调用 `POST /v2/auth/login` 取得访问令牌，再用 Swagger 的 **Authorize** 设置令牌。直接调用 API 时，每个训练请求都需要 `Authorization: Bearer <access_token>` 请求头。
 
-示例使用演练用户 `user_id=1`。这个参数用来指定查询或操作的用户，登录认证将在后续阶段接入。示例中的记录 ID 是 `1`，实际请求应使用接口返回的 ID。
+服务端根据登录会话确认训练数据的归属。示例中的记录 ID 是 `1`，实际请求应使用新增或查询返回的 ID。旧版训练查询、新增和汇总接口也要求登录。
 
 | 操作 | 请求 | 成功响应 |
 |---|---|---|
-| 新增 | `POST /v2/training`，JSON 含 `user_id`、`training_date`、`shots`、`made` | `201`，新记录 |
-| 按日查询 | `GET /v2/training-by-date?user_id=1&training_date=2026-10-15` | `200`，记录列表 |
-| 修改 | `PUT /v2/training/1?user_id=1`，JSON 含完整的日期、投篮数和命中数 | `200`，更新后的记录 |
-| 删除 | `DELETE /v2/training/1?user_id=1` | `204`，响应体为空 |
-| 汇总 | `GET /v2/training-summary?user_id=1&limit=5` | `200`，最近有效训练日的汇总 |
+| 新增 | `POST /v2/training`，JSON 含 `training_date`、`shots`、`made` | `201`，新记录 |
+| 按日查询 | `GET /v2/training-by-date?training_date=2026-10-15` | `200`，记录列表 |
+| 修改 | `PUT /v2/training/1`，JSON 含完整的日期、投篮数和命中数 | `200`，更新后的记录 |
+| 删除 | `DELETE /v2/training/1` | `204`，响应体为空 |
+| 汇总 | `GET /v2/training-summary?limit=5` | `200`，最近有效训练日的汇总 |
 
-`POST` 和 `PUT` 使用 `Content-Type: application/json`。日期用 `YYYY-MM-DD`。投篮和命中次数都必须是非负整数，命中次数不能超过投篮次数。查询参数里的 `user_id`、`limit` 和路径里的记录 ID 必须为正整数。汇总的 `limit` 默认是 5。
+`POST` 和 `PUT` 使用 `Content-Type: application/json`。日期用 `YYYY-MM-DD`。投篮和命中次数都必须是非负整数，命中次数不能超过投篮次数。查询参数 `limit` 和路径里的记录 ID 必须为正整数。汇总的 `limit` 默认是 5。
 
 ## 一次完整操作
 
 1. 新增训练时发送以下 JSON。服务器返回 `201` 和 `{"id":1,"date":"2026-10-15","shots":10,"made":8}`。请求里的日期键是 `training_date`，单条记录响应里的日期键是 `date`。
 
    ```json
-   {"user_id":1,"training_date":"2026-10-15","shots":10,"made":8}
+   {"training_date":"2026-10-15","shots":10,"made":8}
    ```
 
 2. 按日查询返回以下 JSON。同日可以有多条训练。当天无记录时仍返回 `200`，`records` 为 `[]`。
@@ -32,7 +32,7 @@
    }
    ```
 
-3. 修改训练时发送以下 JSON，`user_id` 放在查询参数中。服务器返回 `200` 和 `{"id":1,"date":"2026-10-15","shots":12,"made":9}`。
+3. 修改训练时发送以下 JSON。服务器返回 `200` 和 `{"id":1,"date":"2026-10-15","shots":12,"made":9}`。
 
    ```json
    {"training_date":"2026-10-15","shots":12,"made":9}
@@ -60,10 +60,25 @@
 
 ## 常见错误
 
-- `404` 的 `detail` 是字符串。对一条已删除的记录再次发送 `DELETE` 会得到 `{"detail":"训练记录不存在"}`。修改或删除不属于指定用户的记录也返回同样的错误。新增和汇总遇到不存在的用户时返回 `{"detail":"用户不存在"}`。
+- `401` 表示需要有效的登录会话。
+- `404` 表示当前用户找不到可编辑或删除的记录。记录不存在或属于其他用户时，都返回 `{"detail":"训练记录不存在"}`。
 - `422` 的 `detail` 是数组。输入不合法时，网页可读取错误项中的 `msg`，并根据 `loc` 找到位置。例如，`shots=10`、`made=11` 会得到 `loc: ["body"]` 和 `msg: "Value error, 命中次数不能大于投篮次数"`。
 
+## 账号角色
+
+`GET /v2/auth/me` 返回当前登录用户的 `id`、`username` 和 `role`。注册账号的默认角色是 `user`（普通用户）。管理员角色为 `admin`，由数据库维护。
+
+`GET /v2/admin/access` 用于检查管理权限。未登录返回 `401`，普通用户返回 `403`，管理员返回 `204`。普通训练接口始终按当前用户筛选，管理员的训练查询也只返回自己的记录。
+
+## 公共知识资料
+
+登录后可通过 `GET /v2/knowledge` 读取所有公共资料。管理员可以发送包含 `title` 和 `content` 的 JSON 到 `POST /v2/admin/knowledge` 新增，或发送到 `PUT /v2/admin/knowledge/{article_id}` 编辑。标题上限为 120 字符，正文上限为 5000 字符。普通用户对这两个写入接口会收到 `403`。
+
+React 的「公共知识资料」面板对已登录用户可见。管理员还可以在面板内新增和编辑资料。
+
 ## React 网页的请求与刷新
+
+React 登录调用 `POST /v2/auth/browser-login`，由服务端设置 HttpOnly 会话 Cookie。页面打开时调用 `GET /v2/auth/me` 恢复登录状态。使用 Cookie 的写入请求还需要 `X-Training-Web: 1` 请求头。训练接口返回 `401` 时，页面会回到登录表单。
 
 | 网页操作 | 请求和页面行为 |
 |---|---|
